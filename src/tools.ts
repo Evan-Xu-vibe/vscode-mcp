@@ -18,6 +18,11 @@ import { DebugControls } from './debugger';
 
 const MAX_FILE_BYTES = 1024 * 1024;
 const MAX_TEXT = 64 * 1024;
+const DESTRUCTIVE_TOOLS = new Set([
+  'file_write', 'file_apply_edits', 'file_save', 'files_write', 'resource_move', 'resource_delete',
+  'terminal_write', 'terminal_execute', 'terminal_close', 'task_run', 'task_stop',
+  'debug_start', 'debug_stop', 'debug_control', 'debug_evaluate', 'debug_breakpoint_add'
+]);
 const locationSchema = {
   path: z.string().min(1).describe('Absolute local path, file URI, or path relative to a workspace root.'),
   root: z.string().optional().describe('Workspace root URI. Required for relative paths in multi-root workspaces.')
@@ -205,7 +210,11 @@ export class WorkspaceTools implements vscode.Disposable {
         description: string; inputSchema: z.ZodRawShape;
         annotations: { readOnlyHint: boolean; destructiveHint: boolean; openWorldHint: boolean };
       }, callback: (args: Record<string, unknown>) => Promise<CallToolResult>) => unknown;
-      registerTool.call(server, name, { description, inputSchema: schema, annotations: { readOnlyHint: readOnly, destructiveHint: !readOnly, openWorldHint: name.startsWith('terminal') || name.startsWith('debug_') } }, async args => {
+      registerTool.call(server, name, { description, inputSchema: schema, annotations: {
+        readOnlyHint: readOnly,
+        destructiveHint: DESTRUCTIVE_TOOLS.has(name),
+        openWorldHint: name.startsWith('terminal_') || name.startsWith('debug_') || name === 'task_run' || name === 'task_stop'
+      } }, async args => {
         const started = Date.now();
         try {
           const data = await handler(z.object(schema).parse(args));
@@ -222,16 +231,25 @@ export class WorkspaceTools implements vscode.Disposable {
       });
     };
 
-    register('workspace_info', 'Identify the connected VS Code window and its local workspace roots.', {}, true, async () => ({
-      instanceId: this.instanceId, vscodeVersion: vscode.version, trusted: vscode.workspace.isTrusted,
-      remoteName: vscode.env.remoteName ?? null,
-      roots: this.roots().map(folder => ({ name: folder.name, uri: folder.uri.toString(), path: folder.uri.fsPath })),
-      capabilities: { textFiles: true, debugging: vscode.workspace.isTrusted && !vscode.env.remoteName && vscode.workspace.getConfiguration('vscodeMcp').get('debug.enabled', false), codeUnderstanding: true, writes: vscode.workspace.isTrusted && vscode.workspace.getConfiguration('vscodeMcp').get('allowWrites', true), remoteWorkspaces: false, changeReview: true, batchWrites: true, gitQueries: true, languageNavigation: true, resourceManagement: true, regexSearch: true, paginatedSearch: true, refactorPreview: true, taskExecution: vscode.workspace.isTrusted && vscode.workspace.getConfiguration('vscodeMcp').get('tasks.enabled', false), requireApproval: vscode.workspace.getConfiguration('vscodeMcp').get('requireApproval', false) },
-      limits: { maxFileBytes: MAX_FILE_BYTES, maxReadCharacters: MAX_TEXT },
-      terminals: { enabled: vscode.workspace.isTrusted && !vscode.env.remoteName && vscode.workspace.getConfiguration('vscodeMcp').get('terminals.enabled', false), outputSupported: this.terminals.outputSupported, maxBufferedCharacters: 256 * 1024, maxReadCharacters: MAX_TEXT, historyAvailable: false },
-      debugger: { enabled: vscode.workspace.isTrusted && !vscode.env.remoteName && vscode.workspace.getConfiguration('vscodeMcp').get('debug.enabled', false), allowEvaluation: vscode.workspace.getConfiguration('vscodeMcp').get('debug.allowEvaluation', false) },
-      coordinates: '1-based lines and UTF-16 columns; edit range ends are exclusive'
-    }));
+    register('workspace_info', 'Identify this VS Code window, workspace roots, enabled capabilities, and relevant permission requirements. Call this first and use a returned root URI for relative paths in multi-root workspaces.', {}, true, async () => {
+      const config = vscode.workspace.getConfiguration('vscodeMcp');
+      const trusted = vscode.workspace.isTrusted;
+      const localWindow = !vscode.env.remoteName;
+      const debugging = trusted && localWindow && config.get<boolean>('debug.enabled', false);
+      const taskExecution = trusted && config.get<boolean>('tasks.enabled', false);
+      const terminalAccess = trusted && localWindow && config.get<boolean>('terminals.enabled', false);
+      const taskNames = config.get<string[]>('tasks.allowedNames', []);
+      return {
+        instanceId: this.instanceId, vscodeVersion: vscode.version, trusted,
+        remoteName: vscode.env.remoteName ?? null,
+        roots: this.roots().map(folder => ({ name: folder.name, uri: folder.uri.toString(), path: folder.uri.fsPath })),
+        capabilities: { textFiles: true, debugging, debugExpressionEvaluation: debugging && config.get<boolean>('debug.allowEvaluation', false), codeUnderstanding: true, writes: trusted && config.get<boolean>('allowWrites', true), remoteWorkspaces: false, changeReview: true, batchWrites: true, gitQueries: true, languageNavigation: true, resourceManagement: true, regexSearch: true, paginatedSearch: true, refactorPreview: true, taskExecution, taskAllowedNames: taskExecution ? taskNames : [], terminalControl: terminalAccess, requireApproval: config.get<boolean>('requireApproval', false) },
+        limits: { maxFileBytes: MAX_FILE_BYTES, maxReadCharacters: MAX_TEXT },
+        terminals: { enabled: terminalAccess, outputSupported: this.terminals.outputSupported, maxBufferedCharacters: 256 * 1024, maxReadCharacters: MAX_TEXT, historyAvailable: false },
+        debugger: { enabled: debugging, allowEvaluation: debugging && config.get<boolean>('debug.allowEvaluation', false) },
+        coordinates: '1-based lines and UTF-16 columns; edit range ends are exclusive'
+      };
+    });
 
     register('files_list', 'List one directory, sorted with pagination. Symlinks are labelled; reading their targets is separately validated.', {
       ...locationSchema, offset: z.number().int().min(0).default(0), limit: z.number().int().min(1).max(500).default(100)

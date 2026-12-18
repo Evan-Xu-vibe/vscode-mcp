@@ -1,9 +1,12 @@
 import { createServer, IncomingMessage, Server, ServerResponse } from 'node:http';
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes, timingSafeEqual, webcrypto } from 'node:crypto';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+
+// VS Code 1.85 runs on Node 18, where Web Crypto is not exposed globally by default.
+if (!globalThis.crypto) { Object.defineProperty(globalThis, 'crypto', { value: webcrypto, configurable: true }); }
 
 export interface ConnectionInfo { url: string; authEnabled: boolean; token?: string; keySource: 'custom' | 'random' | 'none'; }
 export interface AuthOptions { enabled?: boolean; key?: string; }

@@ -58,7 +58,10 @@ export class FileSearch implements vscode.Disposable {
         const maximum = config.get<number>('search.maxFiles', 10000);
         const files = new Map<string, vscode.Uri>();
         let discoveryTruncated = false;
-        const exclusionGlob = exclusions.length === 1 ? exclusions[0] : `{${exclusions.join(',')}}`;
+        // Avoid nesting the built-in brace group inside the combined exclusion glob.
+        const globExclusions = exclusions.flatMap(pattern => pattern === '**/{node_modules,out,dist,.vscode-test}/**'
+          ? ['**/node_modules/**', '**/out/**', '**/dist/**', '**/.vscode-test/**'] : [pattern]);
+        const exclusionGlob = globExclusions.length === 1 ? globExclusions[0] : `{${globExclusions.join(',')}}`;
         for (const root of roots) {
           const found = await vscode.workspace.findFiles(new vscode.RelativePattern(root, args.glob), exclusionGlob, maximum + 1);
           for (const uri of found) { files.set(uri.toString(), uri); }

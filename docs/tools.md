@@ -1,6 +1,16 @@
-# 工具接口（0.3.0）
+# 工具接口（0.5.2）
 
 每个成功结果同时提供 MCP `structuredContent` 和 JSON 文本。失败返回 `isError: true`，内容格式为 `{ "error": { "code": "...", "message": "..." } }`。参数格式错误由 MCP SDK 校验并返回工具错误。
+
+## Agent 调用流程
+
+- 开始任务时调用 `workspace_info`，确认窗口和工作区根目录，并根据 `capabilities` 判断写入、任务、终端和调试功能是否可用。多根工作区的相对路径始终传对应 `root` URI。
+- 搜索时检查 `nextCursor` 和 `discoveryTruncated`。有游标就继续调用 `files_search`，后续请求只传 `cursor`，直到 `nextCursor` 为空。
+- 修改已有文件时先 `file_read` 获取完整文件摘要 `contentHash`，再将其作为 `expectedHash` 传给写入工具。遇到 `VERSION_CONFLICT` 时重新读取并基于新内容生成修改，不要重放旧摘要。
+- 如果写入结果含 `status: "pending"` 和 `proposalId`，通过 `proposal_get` 查询状态，并等待用户在 VS Code 中接受或拒绝。预览类重构工具始终需要用户接受。
+- 执行任务时先用 `tasks_list` 选择 `allowed: true` 的任务，再调用 `task_run`，之后用返回的 `runId` 轮询 `task_status`，并检查最终状态和退出码。`exitCode: null` 表示结果未知。
+- 执行终端命令时先确认 `terminals.enabled`。调用 `terminal_create` 后等待 `shellIntegration` 可用，再用 `terminal_execute`，使用返回的偏移量轮询 `terminal_read`，检查 `status`、`exitCode`、`truncated` 和 `hasMore`。不要用 `terminal_execute` 中断仍在运行的命令。
+- 调试时依次使用 `debug_configurations`、`debug_start` 和 `debug_sessions`。暂停后从会话结果取得当前 `stopId`，再查询栈、作用域和变量。继续或单步后旧 `stopId`、帧和变量引用失效，应重新查询。
 
 ## 定位文件
 

@@ -187,7 +187,6 @@ Windows 上可选择 PowerShell 7 或 Git Bash 作为默认终端；Windows Powe
 | 命令 | 用途 |
 | --- | --- |
 | `npm.cmd run compile` | 类型检查、编译并打包运行代码 |
-| `npm.cmd run watch` | 监听并重新打包，类型检查另用 check |
 | `npm.cmd run check` | 类型检查 |
 | `npm.cmd test` | 单元测试和真实 VS Code 集成测试 |
 | `npm.cmd run test:unit` | 仅运行单元与 HTTP 协议测试 |

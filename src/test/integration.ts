@@ -44,10 +44,21 @@ export async function run(): Promise<void> {
   };
   try {
     await client.connect(new StreamableHTTPClientTransport(new URL(info.url), { requestInit: { headers: { Authorization: `Bearer ${info.token}` } } }));
-    assert.equal((await client.listTools()).tools.length, 57);
+    const listedTools = (await client.listTools()).tools;
+    assert.equal(listedTools.length, 57);
+    const annotations = (name: string) => listedTools.find(tool => tool.name === name)?.annotations;
+    assert.equal(annotations('file_write')?.destructiveHint, true);
+    assert.equal(annotations('debug_breakpoint_add')?.destructiveHint, true);
+    assert.equal(annotations('files_preview')?.destructiveHint, false);
+    assert.equal(annotations('editor_open')?.destructiveHint, false);
+    assert.equal(annotations('terminal_execute')?.openWorldHint, true);
     const workspace = await call('workspace_info');
     assert.equal((workspace.roots as unknown[]).length, 1);
     assert.equal(workspace.trusted, true);
+    const capabilities = workspace.capabilities as Record<string, unknown>;
+    assert.equal(capabilities.terminalControl, false);
+    assert.equal(capabilities.debugExpressionEvaluation, false);
+    assert.deepEqual(capabilities.taskAllowedNames, []);
     await call('terminals_list', {}, 'TERMINALS_DISABLED');
     await vscode.commands.executeCommand('vscode-mcp.toggleTerminals');
     try {
